@@ -59,12 +59,31 @@ def classify_resource(entry: dict) -> str:
     after = change.get("after")
     if not isinstance(after, dict):
         raise PlanError(f"`change.after` is not an object for actions {actions}")
-    if "tags" not in after:
-        return NOT_TAGGABLE  # e.g. a lifecycle configuration
+    # Terraform leaves a value that is unknown until apply OUT of `after` and marks it in
+    # `after_unknown` (true for the whole value, an object for parts of it). Absent or null in
+    # older or hand-built plans, which means nothing is unknown.
+    unknown = change.get("after_unknown")
+    if unknown is None:
+        unknown = {}
+    elif not isinstance(unknown, dict):
+        raise PlanError("`change.after_unknown` is not an object")
 
-    # Provider default_tags only show up in tags_all, so it wins whenever the key is present,
-    # even when null (null -> no tags -> fail closed, ASK.md Q4).
-    source = "tags_all" if "tags_all" in after else "tags"
+    # Taggable = the resource can carry tags: a `tags` key in `after` (docstring rule), or in
+    # `after_unknown` when the whole tags map is only known at apply. Reading the docstring
+    # literally would call that resource "not taggable" and pass it silently; see
+    # DESIGN_NOTES.md. A lifecycle configuration has `tags` in neither place.
+    if "tags" not in after and not unknown.get("tags"):
+        return NOT_TAGGABLE
+
+    # Effective tags: tags_all when known (provider default_tags only show up there), even when
+    # null; else tags when known; else nothing is known yet. Unknown means missing: fail closed,
+    # ASK.md Q4.
+    if "tags_all" in after:
+        source = "tags_all"
+    elif "tags" in after:
+        source = "tags"
+    else:
+        return MISSING  # whole tags map (and tags_all) only known at apply
     tags = after[source]
     if tags is not None and not isinstance(tags, dict):
         raise PlanError(f"`change.after.{source}` is not an object or null")

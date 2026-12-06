@@ -230,3 +230,48 @@ def test_cli_without_argument_prints_usage_and_exits_2():
     result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
     assert result.returncode == 2
     assert "usage:" in result.stderr
+
+
+# --- Values unknown until apply (change.after_unknown) ------------------------------------------
+# Terraform omits an unknown value from `after` and marks it true in `after_unknown`. Unknown
+# means missing (fail closed, ASK.md Q4); a resource whose whole `tags` map is unknown is still
+# taggable (see DESIGN_NOTES.md), otherwise it would pass silently.
+
+
+def rcu(after, after_unknown, actions=("create",)):
+    entry = rc("aws_s3_bucket.computed", list(actions), after)
+    entry["change"]["after_unknown"] = after_unknown
+    return entry
+
+
+@pytest.mark.parametrize(
+    "entry, expected",
+    [
+        # The landlord_account_id value itself is unknown.
+        (rcu({"tags": {}}, {"tags": {"landlord_account_id": True}}), "missing"),
+        (rcu({"tags": {}, "tags_all": {}}, {"tags_all": {"landlord_account_id": True}}), "missing"),
+        # Whole tags_all unknown: fall back to the known tags.
+        (rcu({"tags": LA}, {"tags_all": True}), "tagged"),
+        (rcu({"tags": {}}, {"tags_all": True}), "missing"),
+        # Whole tags map unknown: taggable, nothing known, so missing (was "not_taggable").
+        (rcu({}, {"tags": True}), "missing"),
+        (rcu({}, {"tags": True, "tags_all": True}), "missing"),
+        (rcu({}, {"tags": {"landlord_account_id": True}}), "missing"),
+        # tags unknown but tags_all known: tags_all decides.
+        (rcu({"tags_all": LA}, {"tags": True}), "tagged"),
+        # Nothing about tags anywhere: still not taggable. false/absent/null mean "not unknown".
+        (rcu({"rule": []}, {}), "not_taggable"),
+        (rcu({"rule": []}, {"tags": False}), "not_taggable"),
+        (rcu({"rule": []}, None), "not_taggable"),
+        # Unknowns don't change which actions are checked.
+        (rcu({}, {"tags": True}, actions=("no-op",)), "skipped_action"),
+    ],
+)
+def test_unknown_until_apply(entry, expected):
+    assert ctc.classify_resource(entry) == expected
+
+
+@pytest.mark.parametrize("bad", [True, [], "x", 0])
+def test_malformed_after_unknown_raises_plan_error(bad):
+    with pytest.raises(ctc.PlanError, match="`change.after_unknown` is not an object"):
+        ctc.find_untagged({"resource_changes": [rcu({"tags": LA}, bad)]})
