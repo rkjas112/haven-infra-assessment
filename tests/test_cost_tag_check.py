@@ -58,3 +58,51 @@ def test_check_plan_on_fixture_fails_and_names_only_the_missing(capsys):
     out = capsys.readouterr().out
     for address in EXPECTED:
         assert (address in out) == (address in EXPECTED_MISSING), address
+
+
+# --- Idempotency -------------------------------------------------------------------------------
+
+
+def rc(address, actions, after):
+    """In-memory `resource_changes` entry (test double for terraform show -json output)."""
+    return {"address": address, "type": address.split(".")[0], "change": {"actions": actions, "after": after}}
+
+
+def test_rerun_on_same_plan_file_is_identical(capsys):
+    first_code = ctc.check_plan(str(FIXTURE))
+    first_out = capsys.readouterr().out
+    second_code = ctc.check_plan(str(FIXTURE))
+    second_out = capsys.readouterr().out
+
+    assert (first_code, first_out) == (second_code, second_out)  # no flip, no drift
+    for address in EXPECTED_MISSING:
+        assert first_out.count(address) == 1  # no duplicated output
+    assert first_out.splitlines()[0] == f"idempotency_key: {ctc.idempotency_key(load_fixture())}"
+
+
+def test_duplicate_address_is_reported_once_and_fails_closed():
+    good = rc("aws_s3_bucket.dup", ["create"], {"tags": {"landlord_account_id": "la-001"}})
+    bad = rc("aws_s3_bucket.dup", ["create"], {"tags": {}})
+    assert ctc.find_untagged({"resource_changes": [bad, bad]}) == ["aws_s3_bucket.dup"]
+    # Conflicting duplicates: flagged if any copy fails, in either order.
+    assert ctc.find_untagged({"resource_changes": [good, bad]}) == ["aws_s3_bucket.dup"]
+    assert ctc.find_untagged({"resource_changes": [bad, good]}) == ["aws_s3_bucket.dup"]
+
+
+def test_idempotency_key_ignores_formatting_and_unread_metadata(tmp_path, capsys):
+    plan = load_fixture()
+    reformatted = tmp_path / "plan.json"
+    reformatted.write_text(json.dumps({"timestamp": "2026-12-06T00:00:00Z", **plan}, indent=4))
+
+    assert ctc.check_plan(str(reformatted)) == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"idempotency_key: {ctc.idempotency_key(plan)}"
+    )
+
+
+def test_idempotency_key_changes_when_resource_changes_change():
+    plan = load_fixture()
+    edited = json.loads(json.dumps(plan))
+    edited["resource_changes"][1]["change"]["after"]["tags"]["landlord_account_id"] = "la-001"
+    assert ctc.idempotency_key(edited) != ctc.idempotency_key(plan)
+    assert ctc.idempotency_key(plan) == ctc.idempotency_key(load_fixture())  # deterministic

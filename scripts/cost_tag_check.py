@@ -22,6 +22,7 @@ Implement check_plan() so it:
 
 Run manually: python scripts/cost_tag_check.py fixtures/plan.json
 """
+import hashlib
 import json
 import sys
 
@@ -65,6 +66,19 @@ def find_untagged(plan: dict) -> list[str]:
     )
 
 
+def idempotency_key(plan: dict) -> str:
+    """
+    sha256 of the canonical JSON (sorted keys, compact separators, UTF-8) of the plan's
+    `resource_changes`, the only part of the plan this check reads. Reformatting the file or
+    changing metadata the check ignores (e.g. `timestamp`) keeps the key; any change to
+    resource_changes produces a new one. Same key => same result, so a reporter can dedupe on it.
+    """
+    canonical = json.dumps(
+        plan.get("resource_changes", []), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def check_plan(plan_path: str) -> int:
     """
     Returns an exit code: 0 if every taggable resource being created/changed has a non-blank
@@ -74,6 +88,7 @@ def check_plan(plan_path: str) -> int:
         plan = json.load(f)
 
     missing = find_untagged(plan)
+    print(f"idempotency_key: {idempotency_key(plan)}")
     for address in missing:
         print(f"MISSING {REQUIRED_TAG}: {address}")
     if missing:
