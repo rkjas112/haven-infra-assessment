@@ -1,0 +1,123 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "aws_s3_bucket.landlord_media[0]",
+      "type": "aws_s3_bucket",
+      "name": "landlord_media",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "haven-media-la-001",
+          "tags": { "landlord_account_id": "la-001" }
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket.listing_media",
+      "type": "aws_s3_bucket",
+      "name": "listing_media",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "haven-listing-media",
+          "tags": { "tenant_id": "ten-001" }
+        }
+      }
+    },
+    {
+      "address": "aws_lambda_function.mls_feed_sync",
+      "type": "aws_lambda_function",
+      "name": "mls_feed_sync",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "function_name": "mls-feed-sync",
+          "tags": {}
+        }
+      }
+    },
+    {
+      "address": "aws_lambda_function.screening_report_export",
+      "type": "aws_lambda_function",
+      "name": "screening_report_export",
+      "change": {
+        "actions": ["update"],
+        "after": {
+          "function_name": "screening-report-export",
+          "tags": { "landlord_account_id": "la-002", "tenant_id": "ten-002" }
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket_lifecycle_configuration.listing_media_archive",
+      "type": "aws_s3_bucket_lifecycle_configuration",
+      "name": "listing_media_archive",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "haven-listing-media",
+          "rule": [{ "id": "archive-sold-listing-photos", "status": "Enabled" }]
+        }
+      }
+    },
+    {
+      "address": "aws_lambda_function.report_worker",
+      "type": "aws_lambda_function",
+      "name": "report_worker",
+      "change": {
+        "actions": ["delete", "create"],
+        "after": {
+          "function_name": "report-worker",
+          "tags": { "landlord_account_id": "la-002" }
+        }
+      }
+    },
+    {
+      "address": "aws_s3_bucket.audit_logs",
+      "type": "aws_s3_bucket",
+      "name": "audit_logs",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "haven-audit-logs",
+          "tags": {},
+          "tags_all": { "landlord_account_id": "la-001", "managed_by": "terraform" }
+        }
+      }
+    },
+    {
+      "address": "aws_lambda_function.legacy_exporter",
+      "type": "aws_lambda_function",
+      "name": "legacy_exporter",
+      "change": {
+        "actions": ["delete"],
+        "after": null
+      }
+    },
+    {
+      "address": "aws_s3_bucket.scratch",
+      "type": "aws_s3_bucket",
+      "name": "scratch",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "haven-scratch",
+          "tags": null
+        }
+      }
+    },
+    {
+      "address": "aws_lambda_function.notifier",
+      "type": "aws_lambda_function",
+      "name": "notifier",
+      "change": {
+        "actions": ["no-op"],
+        "after": {
+          "function_name": "notifier",
+          "tags": {}
+        }
+      }
+    }
+  ]
+}
