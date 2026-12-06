@@ -16,6 +16,8 @@ order. This file is an index into it. Nothing here replaces the transcript.
 explains the problem and plan and **stops for my approval** before changing any file; one change at
 a time, each proven by a command whose output I see; small commits that I approve, never squashed;
 ask me whenever the assignment and the repo disagree; check library versions before coding.
+The design decisions are mine (see `DESIGN_NOTES.md` → *Other decisions, in brief*); the AI
+proposed options and implemented what I chose.
 
 ---
 
@@ -39,7 +41,8 @@ plan time (e.g. `tags = merge(local.base, module.x.tags)`), Terraform leaves `ta
 `change.after`. The checker then classed the resource `not_taggable`, so it **passed silently**: a
 resource reaching the bill with no billing unit. That's the exact failure the check exists to stop.
 
-**How I corrected it.** At **line 2323** I approved the fail-closed fix (Option A) and required
+**How I corrected it.** At **line 2323** I chose the fail-closed fix (Option A) over keeping the
+docstring's literal rule, and required
 *"point out clearly and any assumption which will apply here and why this chnage was made"*. Result:
 - `5facdeb`: tags in `change.after_unknown` count as taggable, and unknown means missing. Covered
   by 12 unknown-value cases plus malformed-input tests, **8 of which fail against the previous
@@ -62,19 +65,21 @@ resource reaching the bill with no billing unit. That's the exact failure the ch
 
 ---
 
-## Places the AI caught its own mistakes
+## Errors caught by the rules I set
 
-These weren't my catches, but they show the verification loop I required working:
+My opening prompt (line 6) set two rules that caught AI errors before they reached a commit:
+**rule 2**, prove every change with a command whose output I see, and **rule 6**, check a library's
+installed version before writing code against it.
 
-| Line | What went wrong | How it was caught |
+| Line | What went wrong | Rule that caught it |
 |---|---|---|
-| 1174, 1192 | A mutation-test run printed nothing, which looked like a pass, but it had crashed during collection. | "No output" didn't fit what was expected, so it reran and read the raw output. |
-| 1462 | A mutation helper wrote a literal `\n` into Python source, so the "mutant" was a syntax error, not a test. | It added a `py_compile` step so a broken mutant can't pass silently. |
-| 2128, 2194 | DESIGN_NOTES overclaimed that "anyone can recompute [the key] with jq". | Verified: it holds only for this fixture, so the claim was narrowed. |
-| 2749, 2791 | The default `from mcp.server.fastmcp import FastMCP` (v1 API) **raises `ModuleNotFoundError` in mcp 2.x**. | It read the installed 2.3.0 wheel before writing code, and pinned `mcp>=2.3,<3`. |
-| 3230 | An error message was quoted from memory in DESIGN_NOTES. | Checked against the running server and corrected to the real wording. |
-| 3272 | The first Python 3.11 Docker run passed nothing in at all (an empty bind mount on `/Users/Shared`). | The missing `requirements.txt` was noticed, and files were streamed in with `tar`. |
-| 3758 | A planned B0.md note rested on a wrong premise (that the pod ran a stale image). | The cluster showed the same image digest, so the change was dropped. |
+| 1174, 1192 | A mutation-test run printed nothing, which looked like a pass, but it had crashed during collection. | Rule 2: "no output" isn't proof, so it was rerun and the raw output read. |
+| 1462 | A mutation helper wrote a literal `\n` into Python source, so the "mutant" was a syntax error, not a test. | Rule 2: a `py_compile` step was added so a broken mutant can't pass silently. |
+| 2128, 2194 | DESIGN_NOTES overclaimed that "anyone can recompute [the key] with jq". | Rule 2: verified; it holds only for this fixture, so the claim was narrowed. |
+| 2749, 2791 | The default `from mcp.server.fastmcp import FastMCP` (v1 API) **raises `ModuleNotFoundError` in mcp 2.x**. | Rule 6: the installed 2.3.0 wheel was read before any code, and `mcp>=2.3,<3` pinned. |
+| 3230 | An error message was quoted from memory in DESIGN_NOTES. | Rule 2: checked against the running server and corrected to the real wording. |
+| 3272 | The first Python 3.11 Docker run passed nothing in at all (an empty bind mount on `/Users/Shared`). | Rule 2: the missing `requirements.txt` was noticed, and files were streamed in with `tar`. |
+| 3758 | A planned B0.md note rested on a wrong premise (that the pod ran a stale image). | Rule 2: the cluster showed the same image digest, so the change was dropped. |
 
 ---
 

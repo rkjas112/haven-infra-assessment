@@ -232,8 +232,9 @@ in `tests/test_cost_tag_check.py`. Eight of these fail against the previous, lit
 
 ### Gaps I raised during review, and what they found
 
-I reviewed the AI-assisted work at each step and pushed back. These are the gaps I raised and
-what each one turned up. The labels below summarise my prompts; my exact wording, with line
+I made every design decision in this repo. The AI implemented and proposed options, and nothing
+changed without my approval. I also reviewed each step and pushed back. These are the gaps I
+raised and what each one turned up. The labels below summarise my prompts; my exact wording, with line
 references into the transcript, is quoted in `.ai-conversations/README.md`.
 
 1. **Cover every unknown case**: the headline correction. Twice the AI told me the
