@@ -8,6 +8,8 @@ Write tests here proving:
 Use the `property_managers`, `properties`, `tenants`, and `screening_reports` fixtures from
 conftest.py — don't re-invent the seed data here.
 """
+from types import SimpleNamespace
+
 from app.access_control import can_access_screening_report
 from app.models import Property, PropertyManager, ScreeningReport, Tenant
 
@@ -112,9 +114,20 @@ def test_denied_for_actor_that_is_not_a_property_manager():
 
 
 def test_blank_account_ids_do_not_match_each_other():
-    blank_pm = PropertyManager(id="pm-b", name="B", landlord_account_id="")
-    blank_prop = Property(id="prop-x", landlord_account_id="", address="1 Test St")
+    for blank in ("", "   "):  # empty and whitespace-only both count as blank
+        blank_pm = PropertyManager(id="pm-b", name="B", landlord_account_id=blank)
+        blank_prop = Property(id="prop-x", landlord_account_id=blank, address="1 Test St")
+        assert (
+            can_access_screening_report(
+                blank_pm, REPORT, properties=[blank_prop], tenants=[TENANT]
+            )
+            is False
+        ), f"blank account id {blank!r} must not grant access"
+
+
+def test_denied_when_report_is_not_a_screening_report():
+    # A look-alike with a matching tenant_id would be granted if only attributes were checked.
+    look_alike = SimpleNamespace(id="rep-x", tenant_id="ten-x")
     assert (
-        can_access_screening_report(blank_pm, REPORT, properties=[blank_prop], tenants=[TENANT])
-        is False
+        can_access_screening_report(PM, look_alike, properties=[PROP], tenants=[TENANT]) is False
     )

@@ -43,11 +43,15 @@ def can_access_screening_report(
     if prop is None:
         return False
 
-    # Blank on both sides must not count as a match ("" == "").
-    if not prop.landlord_account_id or not actor.landlord_account_id:
+    # Blank (empty or whitespace-only, as in ASK.md Q4) must never match: "" == "" would grant.
+    if _is_blank(prop.landlord_account_id) or _is_blank(actor.landlord_account_id):
         return False
 
     return prop.landlord_account_id == actor.landlord_account_id
+
+
+def _is_blank(value) -> bool:
+    return not isinstance(value, str) or not value.strip()
 
 
 def _exactly_one(matches):
