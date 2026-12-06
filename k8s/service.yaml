@@ -8,4 +8,4 @@ spec:
     app: photo-api
   ports:
     - port: 80
-      targetPort: 8081
+      targetPort: http

@@ -19,7 +19,8 @@ spec:
           image: haven/photo-api:dev
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8080
+            - name: http
+              containerPort: 8080
           readinessProbe:
             httpGet:
               path: /ready
