@@ -106,3 +106,72 @@ def test_idempotency_key_changes_when_resource_changes_change():
     edited["resource_changes"][1]["change"]["after"]["tags"]["landlord_account_id"] = "la-001"
     assert ctc.idempotency_key(edited) != ctc.idempotency_key(plan)
     assert ctc.idempotency_key(plan) == ctc.idempotency_key(load_fixture())  # deterministic
+
+
+# --- Generic per-resource parsing (in-memory doubles; nothing tied to the fixture's resources) ---
+
+LA = {"landlord_account_id": "la-001"}
+
+
+@pytest.mark.parametrize(
+    "entry, expected",
+    [
+        # Any address shape and any resource type: modules, for_each keys, unseen types.
+        (rc('module.landlord["la-009"].aws_dynamodb_table.events', ["create"], {"tags": {}}), "missing"),
+        (rc('module.landlord["la-009"].aws_dynamodb_table.events', ["create"], {"tags": LA}), "tagged"),
+        (rc("aws_sqs_queue.jobs[3]", ["update"], {"tags": {"tenant_id": "ten-9"}}), "missing"),
+        # Actions.
+        (rc("aws_sqs_queue.q", ["create", "delete"], {"tags": {}}), "missing"),  # create_before_destroy
+        (rc("aws_sqs_queue.q", ["delete", "create"], {"tags": LA}), "tagged"),  # replace
+        (rc("aws_sqs_queue.q", ["read"], {"tags": {}}), "skipped_action"),  # data source
+        (rc("aws_sqs_queue.q", ["no-op"], {"tags": {}}), "skipped_action"),
+        (rc("aws_sqs_queue.q", ["delete"], None), "skipped_action"),  # after is null on delete
+        # Taggable = `tags` key present in change.after, whatever its value.
+        (rc("aws_sqs_queue.q", ["create"], {"name": "q"}), "not_taggable"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": None}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags_all": LA}), "not_taggable"),  # docstring: keyed on `tags`
+        # Effective tags: tags_all when the key is present (even null), else tags.
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {}, "tags_all": LA}), "tagged"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": LA, "tags_all": None}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": LA, "tags_all": {"managed_by": "tf"}}), "missing"),
+        # Blank / wrong values and wrong key.
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {"landlord_account_id": ""}}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {"landlord_account_id": "  "}}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {"landlord_account_id": None}}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {"landlord_account_id": 1}}), "missing"),
+        (rc("aws_sqs_queue.q", ["create"], {"tags": {"Landlord_Account_Id": "la-001"}}), "missing"),
+    ],
+)
+def test_classify_resource_is_generic(entry, expected):
+    assert ctc.classify_resource(entry) == expected
+
+
+def test_plan_without_resource_changes_passes(tmp_path, capsys):
+    empty = tmp_path / "plan.json"
+    empty.write_text(json.dumps({"format_version": "1.2"}))
+    assert ctc.find_untagged({}) == []
+    assert ctc.check_plan(str(empty)) == 0
+    assert "OK:" in capsys.readouterr().out
+
+
+def test_edited_copy_of_fixture_changes_the_result():
+    """Edit a COPY of the fixture (the original is protected) and re-run: the result follows."""
+    plan = load_fixture()
+    by_address = {e["address"]: e for e in plan["resource_changes"]}
+
+    # Fix one flagged resource, break one passing resource, add a resource the fixture never had.
+    by_address["aws_s3_bucket.listing_media"]["change"]["after"]["tags"]["landlord_account_id"] = "la-001"
+    by_address["aws_s3_bucket.audit_logs"]["change"]["after"]["tags_all"] = None
+    plan["resource_changes"].append(
+        rc('module.billing["la-002"].aws_kinesis_stream.events', ["create"], {"tags": {"tenant_id": "ten-002"}})
+    )
+
+    assert ctc.find_untagged(plan) == sorted(
+        [
+            "aws_lambda_function.mls_feed_sync",
+            "aws_s3_bucket.audit_logs",
+            "aws_s3_bucket.scratch",
+            'module.billing["la-002"].aws_kinesis_stream.events',
+        ]
+    )
+    assert ctc.find_untagged(load_fixture()) == EXPECTED_MISSING  # original untouched
