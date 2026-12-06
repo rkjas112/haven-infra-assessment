@@ -1,8 +1,10 @@
 # AI conversation log
 
-`claude-code-session.txt` is the unedited export (`/export`) of the whole Claude Code session I
-used for this assessment (Claude Code, Opus 5.5): every prompt I wrote and every response, in
-order. This file is an index into it. Nothing here replaces the transcript.
+`claude-code-session.txt` is the unedited export (`/export`) of my Claude Code session for this
+assessment (Claude Code, Opus 5.5), from the first prompt through the docs task: every prompt I
+wrote and every response, in order. The push, the CI run and the final small doc edits came after
+it; they are in the recording and the commit history. This file is an index into it. Nothing here
+replaces the transcript.
 
 **Reading the export**
 - `❯` lines are my prompts; `⏺` lines are the AI's responses.
