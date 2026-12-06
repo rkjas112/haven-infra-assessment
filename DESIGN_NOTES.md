@@ -1,5 +1,36 @@
 # Design Notes
 
+## Read first: task numbering differs between the assignment and this repo
+
+The assignment document numbers the tasks **B0, ASK.md, B1, B2**. This repository numbers them
+**B0, B2, B3**, and has **no B1 anywhere**: not in `README.md`, `ASK.md`, the stubs,
+`seed_data.py`, this file, or the CI job names (`b0`, `b2`). So the same label means
+different tasks depending on which document you read:
+
+| Task | Assignment | This repo (README, stubs, ASK.md, this file) | CI job |
+|---|---|---|---|
+| Get photo-api running on kind | B0 | B0 | `b0` |
+| Questions for the product owner | ASK.md, "before any **B1** code" | ASK.md, "before any **B2** code" | — |
+| Access check + cost-tag check | **B1** (parts 1 and 2) | **B2** (parts 1 and 2) | `b2` (pytest) |
+| MCP wrapper | **B2** | **B3** | `b2` (pytest) |
+
+The trap: the assignment's *"answer the B2 questions in DESIGN_NOTES.md"* means the MCP
+questions, which this file (following the repo) heads **B3**. The section this file heads
+**B2** is the idempotency key, which the assignment calls B1 part 2. Both are answered below.
+I kept the repo's headings, so graders find them where the template put them, and added the
+assignment's name to each. Commit messages use the assignment's numbering ("B1 part 1",
+"B2: MCP server …"). History isn't rewritten.
+
+## Answers at a glance
+
+| Question | Short answer | Details |
+|---|---|---|
+| **Idempotency key** (repo B2, assignment B1 part 2) | `sha256` of the canonical JSON (sorted keys, compact, UTF-8) of the plan's `resource_changes`, printed as the first output line. Findings within it are keyed by resource `address`, unique and sorted. The check is stateless, so a rerun on the same plan gives identical output and exit code. | [below](#b2--idempotency-key-assignment-task-b1-part-2) |
+| **MCP transport** (repo B3, assignment B2) | **stdio**: a local, single-user file reader with no network listener, so there's no auth, TLS or DNS-rebinding surface. | [Transport](#transport-stdio-and-why) |
+| **What the tool can access, and how it's limited** | Read-only access to regular files of at most 20 MiB under one root (`HAVEN_PLAN_ROOT`, default this repo). Symlink-resolved containment is checked before existence. No writes, no subprocesses, no AWS, no network. | [Access](#what-the-tool-can-access-and-how-i-limited-it) |
+| **Input it doesn't control, and how it's handled** | The `plan_path` argument (schema-typed, confined to the root) and the plan contents (bounded read, strict UTF-8, `json` only, recursion caught, the same `PlanError` validation as the CLI). Addresses are returned as typed data, never as prose. | [Input](#input-i-dont-control-and-how-i-handle-it) |
+| **Decisions with a non-obvious alternative** | `after_unknown` handling, plus the table of decisions at the end | [Decisions](#any-other-decision-with-a-non-obvious-alternative) |
+
 ## B2 — idempotency key (assignment task B1, part 2)
 
 State exactly what key your `cost_tag_check.py` uses to decide a plan has already been
@@ -178,3 +209,53 @@ those whose tags come from computed values.
 
 **Tests.** `test_unknown_until_apply` (12 cases) and `test_malformed_after_unknown_raises_plan_error`
 in `tests/test_cost_tag_check.py`. Eight of these fail against the previous, literal checker.
+
+### Other decisions, in brief
+
+| Area | Decision | Alternative I rejected, and why |
+|---|---|---|
+| B0 probes | Readiness on `/ready`, liveness on `/healthz` | Both on `/healthz`: the pod would receive traffic before its config loaded, and `/` would return 503 to real requests. |
+| B0 RBAC | A namespaced Role allowing only `get` on `configmaps` with `resourceNames: [haven-config]` | A ClusterRole, or `get/list/watch` on every ConfigMap: more access than the app's single API call needs. |
+| B0 Service | Name the container port `http` and target it by name | Just change 8081 to 8080: fixes it today, but the two numbers can drift apart again. |
+| B0 readiness delay | No `initialDelaySeconds` on readiness; one `connection refused` event at second 0 is expected (see B0.md) | Add a delay: slows every rollout just to hide one harmless event. |
+| B1 p1 boundary | Access is gated on the **landlord account** (report → tenant → property → account), so a PM sees every property under their account | Gating per property, or on `tenant_id` (what the code used "because it was on hand", per the README). |
+| B1 p1 fail closed | Deny when a tenant or property is missing **or ambiguous** (duplicate ids), when the actor isn't a `PropertyManager` or the report isn't a `ScreeningReport`, or when either account id is blank after `strip()` | First match wins, or duck typing: a `Property` carries `landlord_account_id` and would pass as an actor, and `"" == ""` would grant access. |
+| B1 p1 tests | Fail-closed cases are built from the conftest seed fixtures (`dataclasses.replace`, filtered lists) | Invented records: the test docstring says "don't re-invent the seed data". |
+| B1 p2 structure | Pure `classify_resource(entry)` / `find_untagged(plan)`, with `check_plan(path)` as a thin wrapper that loads, prints and returns | All logic inside `check_plan(path)`: it couldn't be tested with in-memory plans, couldn't be reused by MCP, and it prints, which would corrupt stdio. |
+| B1 p2 exit codes | 0 pass, 1 tag missing, 2 unreadable or malformed plan (one `ERROR` line on stderr, nothing on stdout) | Exit 1 for everything, as before: CI couldn't tell bad input from a real finding, and tracebacks leaked instead. |
+| B1 p2 output | Unique, sorted addresses | Plan order: less stable, and duplicates would repeat. |
+| B1 p2 generic proof | A test that edits a deep copy of the fixture, plus a CLI demo on a scratch copy; the edited copy isn't committed | Committing a second plan file that could be confused with the protected `fixtures/plan.json`. |
+| B2 dependency | `mcp>=2.3,<3` | Unpinned: 2.0 already removed the v1 API (`FastMCP`), so the next major could break CI. |
+| B2 server shape | A `create_server(root)` factory, so tests inject a root and `__main__` reads the env | A module-level server bound to the env at import, so tests would need to mutate environment variables. |
+| B2 tests | **Two** tests: the requested tool test, plus one proving traversal, absolute paths and escaping symlinks are refused | Exactly one: the path confinement is a security claim, and only a test makes it more than a claim. |
+| `check_plan` docstring | Extended "non-zero otherwise" with "(1 = tag missing, 2 = unreadable/malformed plan)" | Leave it silent: the original promise still holds, and the codes are now discoverable where the function is defined. |
+
+### Gaps I raised during review, and what they found
+
+I reviewed the AI-assisted work at each step and pushed back. These are the gaps I raised and
+what each one turned up. Prompts and output are in `.ai-conversations/`.
+
+1. **"Cover all bases for unknown"**: the headline correction. Twice the AI told me the
+   "unknown until apply = missing" assumption (ASK.md Q4) already held, because "Terraform leaves
+   unknown values out of `change.after`, so they read as missing anyway". When I asked for the
+   test to cover every unknown case, probing showed that was **wrong**. When the *whole* `tags`
+   map is unknown, the resource was classed `not_taggable` and **passed silently**: a resource
+   reaching the bill with no billing unit. It was fixed in `5facdeb` and documented above.
+2. **"No contradictions with the instructions, my design and our assumptions"** (B1 part 1). This
+   found two defects in committed code. First, the access check treated `"   "` as a real
+   account id, so two records with whitespace ids could see each other's screening reports,
+   contradicting ASK.md Q4's definition of blank. Second, the fail-closed tests invented
+   records, contrary to the test docstring.
+3. **Numbering: B0/B2/B3 in the repo vs B0/B1/B2 in the assignment.** See the first section.
+   The repo has no B1 at all, so "B2" means two different tasks depending on the document.
+4. **"Optimal changes, not found wanting"** (B1 part 2). Pressure-testing the plan before coding
+   added: per-entry verdicts for the whole fixture, not just the flagged addresses; a missing
+   `resource_changes` key treated as a valid empty plan; and validation for every field the
+   check reads.
+5. **"Nothing changed that shouldn't have, and no change to fundamental behaviour."** This audit
+   confirmed that only deliverable files changed, that signatures match the stubs, and that the
+   docstring rules give identical results to a literal implementation whenever
+   `after_unknown` is absent (53 tests). It also surfaced the one starter docstring line I had
+   extended (exit codes, above).
+6. **"Match the design with the original instructions and README"** (B2). This cross-check led
+   to running the suite on **Python 3.11.18**, CI's version, in Docker, not just on 3.14 locally.
