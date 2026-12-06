@@ -1,0 +1,27 @@
+# photo-api reads its config by calling the Kubernetes API with its ServiceAccount token
+# (GET /api/v1/namespaces/haven/configmaps/haven-config). Grant exactly that and nothing more:
+# a single verb on a single named ConfigMap.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: photo-api-config-reader
+  namespace: haven
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["haven-config"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: photo-api-config-reader
+  namespace: haven
+subjects:
+  - kind: ServiceAccount
+    name: photo-api
+    namespace: haven
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: photo-api-config-reader
