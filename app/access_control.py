@@ -25,5 +25,32 @@ def can_access_screening_report(
 
     Return True if actor may view report, False otherwise. Fail closed — if anything needed to
     make this determination is missing (tenant not found, property not found), return False.
+
+    The gating boundary is the LandlordAccount: report -> tenant -> property -> landlord
+    account, compared with the one account the PropertyManager is scoped to. Access is never
+    decided by tenant_id or by a single property.
     """
-    raise NotImplementedError("Implement this.")
+    # Only PropertyManagers are in scope (ASK.md Q1). Checking the type also stops another
+    # object that happens to carry a landlord_account_id (e.g. a Property) passing as an actor.
+    if not isinstance(actor, PropertyManager) or not isinstance(report, ScreeningReport):
+        return False
+
+    tenant = _exactly_one(t for t in tenants if t.id == report.tenant_id)
+    if tenant is None:
+        return False
+
+    prop = _exactly_one(p for p in properties if p.id == tenant.property_id)
+    if prop is None:
+        return False
+
+    # Blank on both sides must not count as a match ("" == "").
+    if not prop.landlord_account_id or not actor.landlord_account_id:
+        return False
+
+    return prop.landlord_account_id == actor.landlord_account_id
+
+
+def _exactly_one(matches):
+    """The single match, or None if there are zero or several (ambiguous data fails closed)."""
+    found = list(matches)
+    return found[0] if len(found) == 1 else None
