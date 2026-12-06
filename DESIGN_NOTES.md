@@ -233,29 +233,30 @@ in `tests/test_cost_tag_check.py`. Eight of these fail against the previous, lit
 ### Gaps I raised during review, and what they found
 
 I reviewed the AI-assisted work at each step and pushed back. These are the gaps I raised and
-what each one turned up. Prompts and output are in `.ai-conversations/`.
+what each one turned up. The labels below summarise my prompts; my exact wording, with line
+references into the transcript, is quoted in `.ai-conversations/README.md`.
 
-1. **"Cover all bases for unknown"**: the headline correction. Twice the AI told me the
+1. **Cover every unknown case**: the headline correction. Twice the AI told me the
    "unknown until apply = missing" assumption (ASK.md Q4) already held, because "Terraform leaves
    unknown values out of `change.after`, so they read as missing anyway". When I asked for the
    test to cover every unknown case, probing showed that was **wrong**. When the *whole* `tags`
    map is unknown, the resource was classed `not_taggable` and **passed silently**: a resource
    reaching the bill with no billing unit. It was fixed in `5facdeb` and documented above.
-2. **"No contradictions with the instructions, my design and our assumptions"** (B1 part 1). This
+2. **No contradictions with the instructions, my design and our assumptions** (B1 part 1). This
    found two defects in committed code. First, the access check treated `"   "` as a real
    account id, so two records with whitespace ids could see each other's screening reports,
    contradicting ASK.md Q4's definition of blank. Second, the fail-closed tests invented
    records, contrary to the test docstring.
 3. **Numbering: B0/B2/B3 in the repo vs B0/B1/B2 in the assignment.** See the first section.
    The repo has no B1 at all, so "B2" means two different tasks depending on the document.
-4. **"Optimal changes, not found wanting"** (B1 part 2). Pressure-testing the plan before coding
+4. **Optimal changes, not found wanting** (B1 part 2). Pressure-testing the plan before coding
    added: per-entry verdicts for the whole fixture, not just the flagged addresses; a missing
    `resource_changes` key treated as a valid empty plan; and validation for every field the
    check reads.
-5. **"Nothing changed that shouldn't have, and no change to fundamental behaviour."** This audit
+5. **Nothing changed that shouldn't have, and no change to fundamental behaviour.** This audit
    confirmed that only deliverable files changed, that signatures match the stubs, and that the
    docstring rules give identical results to a literal implementation whenever
    `after_unknown` is absent (53 tests). It also surfaced the one starter docstring line I had
    extended (exit codes, above).
-6. **"Match the design with the original instructions and README"** (B2). This cross-check led
+6. **Match the design with the original instructions and README** (B2). This cross-check led
    to running the suite on **Python 3.11.18**, CI's version, in Docker, not just on 3.14 locally.
