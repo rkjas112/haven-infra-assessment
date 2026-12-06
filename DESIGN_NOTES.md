@@ -56,4 +56,45 @@ that? What input does it read that you don't control, and how do you handle it?
 
 ## Any other decision with a non-obvious alternative
 
-<!-- Your answer here -->
+### Tags unknown until apply count as taggable and missing (cost-tag check)
+
+**The decision.** A resource is taggable if `tags` appears in `change.after` **or** in
+`change.after_unknown`. Effective tags are `tags_all` if known (even null), else `tags` if
+known, else nothing, which means the resource is flagged as missing.
+
+**Why I made the change.** The docstring defines taggable as "`change.after` has a `tags` key".
+Terraform leaves out of `change.after` any value it can't know until apply, and marks it in
+`change.after_unknown` instead. So a resource whose *whole* tag map is computed at apply,
+e.g. `tags = merge(local.base, module.x.tags)` with an unknown module output, has no `tags`
+key in `after`. Read literally, the rule calls it "not taggable", so it is **never checked and
+passes silently**. That contradicts ASK.md Q4 ("a tag that is unknown until apply counts as
+missing"). It's also the exact failure this check exists to catch: a resource reaching the bill
+without a billing unit. A probe of seven unknown-value cases against the literal
+implementation found two that passed this way (the whole `tags` map unknown, with or without
+`tags_all`).
+
+**Assumptions it rests on:**
+1. **Terraform's plan JSON convention.** Unknown values are left out of `change.after` and marked
+   in `change.after_unknown`: `true` for a whole value, an object for parts of it, and `false`
+   or absent for known values. If a plan had no `after_unknown` at all, the check would behave
+   exactly as the docstring states.
+2. **The docstring means "can carry tags".** Its own counter-example, a lifecycle configuration,
+   has `tags` in neither place and is still `not_taggable`. No verdict for `fixtures/plan.json`
+   changes, and neither does its idempotency key.
+3. **Failing closed is the right trade-off (ASK.md Q4).** A resource whose apply-time tags would in
+   fact contain `landlord_account_id` is flagged anyway: a false positive. The fix is to make the
+   billing tag known at plan time (a literal or a variable), which is good practice regardless,
+   since cost attribution shouldn't depend on values nobody can review in the plan.
+4. **Absent or `null` `after_unknown` means "nothing unknown"**, which covers the fixture, older
+   plans and hand-built plans. Any other non-object value is malformed and exits 2.
+5. **The precedence is unchanged, with unknown parts left out.** `tags_all` wins when known,
+   because provider `default_tags` only appear there. When `tags_all` is unknown, I fall back to the
+   known `tags`. A tag present there is certain to be in the final `tags_all`.
+
+**The alternative I rejected.** Keep the docstring's literal rule and document cases like these
+as a known limitation. That's simpler and matches the docstring's wording, but it contradicts
+ASK.md Q4. It also leaves a silent pass on exactly the resources most likely to be mis-tagged:
+those whose tags come from computed values.
+
+**Tests.** `test_unknown_until_apply` (12 cases) and `test_malformed_after_unknown_raises_plan_error`
+in `tests/test_cost_tag_check.py`. Eight of these fail against the previous, literal checker.
