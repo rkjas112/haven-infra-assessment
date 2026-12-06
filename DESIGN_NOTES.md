@@ -21,6 +21,10 @@ I kept the repo's headings, so graders find them where the template put them, an
 assignment's name to each. Commit messages use the assignment's numbering ("B1 part 1",
 "B2: MCP server …"). History isn't rewritten.
 
+**Labels outside the repo's own headings and starter text use the assignment's numbering**:
+in the decisions table and the review-gaps list below, and in `.ai-conversations/`, "B1 p1" is
+the access check, "B1 p2" the cost-tag check and "B2" the MCP wrapper.
+
 ## Answers at a glance
 
 | Question | Short answer | Details |
@@ -212,7 +216,7 @@ in `tests/test_cost_tag_check.py`. Eight of these fail against the previous, lit
 
 ### Other decisions, in brief
 
-| Area | Decision | Alternative I rejected, and why |
+| Area (assignment numbering) | Decision | Alternative I rejected, and why |
 |---|---|---|
 | B0 probes | Readiness on `/ready`, liveness on `/healthz` | Both on `/healthz`: the pod would receive traffic before its config loaded, and `/` would return 503 to real requests. |
 | B0 RBAC | A namespaced Role allowing only `get` on `configmaps` with `resourceNames: [haven-config]` | A ClusterRole, or `get/list/watch` on every ConfigMap: more access than the app's single API call needs. |

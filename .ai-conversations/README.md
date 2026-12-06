@@ -13,6 +13,8 @@ replaces the transcript.
   with a `· summary` marker. The raw evidence (test runs, cluster output) is in the committed
   files (`TERMINAL_LOG.md`, `B0.md`, `DESIGN_NOTES.md`, the tests) and the commit messages.
 - Line numbers below refer to `claude-code-session.txt`. Searching for the quoted text works too.
+- Task labels here use the **assignment's** numbering (B1 = access and cost-tag checks, B2 = MCP
+  wrapper). The repo's files number the same tasks B2 and B3; see `DESIGN_NOTES.md` → *Read first*.
 
 **How I worked with the AI** (my opening prompt, line 6): one task at a time; for each task it
 explains the problem and plan and **stops for my approval** before changing any file; one change at
