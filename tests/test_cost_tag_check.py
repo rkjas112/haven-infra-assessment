@@ -11,6 +11,8 @@ you don't need to shell out to the real script for every case.
 """
 from scripts.cost_tag_check import check_plan
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -175,3 +177,56 @@ def test_edited_copy_of_fixture_changes_the_result():
         ]
     )
     assert ctc.find_untagged(load_fixture()) == EXPECTED_MISSING  # original untouched
+
+
+# --- Malformed input: exit 2, never a traceback, never mistaken for a pass or a tag finding ---
+
+
+@pytest.mark.parametrize(
+    "plan, message",
+    [
+        ([], "plan is not a JSON object"),
+        ({"resource_changes": {"a": 1}}, "`resource_changes` is not a list"),
+        ({"resource_changes": ["oops"]}, "resource_changes[0]: entry has no `change` object"),
+        ({"resource_changes": [{"address": "a.b"}]}, "resource_changes[0] (a.b): entry has no `change`"),
+        ({"resource_changes": [{"address": "a.b", "change": {"actions": "create"}}]}, "not a list of strings"),
+        ({"resource_changes": [rc("a.b", ["create"], None)]}, "`change.after` is not an object"),
+        ({"resource_changes": [rc("a.b", ["create"], {"tags": ["landlord_account_id"]})]}, "`change.after.tags` is not"),
+        ({"resource_changes": [rc("a.b", ["create"], {"tags": {}, "tags_all": "x"})]}, "`change.after.tags_all` is not"),
+        ({"resource_changes": [{"change": {"actions": ["create"], "after": {"tags": {}}}}]}, "missing `address`"),
+    ],
+)
+def test_malformed_plan_raises_plan_error(plan, message):
+    with pytest.raises(ctc.PlanError) as excinfo:
+        ctc.find_untagged(plan)
+    assert message in str(excinfo.value)
+
+
+def test_skipped_entries_are_not_validated_beyond_their_actions():
+    # A pure delete has after: null and needs no address; it must not be treated as malformed.
+    assert ctc.find_untagged({"resource_changes": [{"change": {"actions": ["delete"], "after": None}}]}) == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, "{not json", '{"resource_changes": {"a": 1}}', b"\xff\xfe"],
+    ids=["file-missing", "invalid-json", "resource_changes-not-list", "not-utf8"],
+)
+def test_check_plan_returns_2_for_bad_input(tmp_path, capsys, content):
+    path = tmp_path / "plan.json"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    elif content is not None:
+        path.write_text(content)
+
+    assert ctc.check_plan(str(path)) == ctc.EXIT_BAD_INPUT == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""  # no key, no OK/FAIL line that could be misread
+    assert captured.err.startswith(f"ERROR: cannot check {path}:")
+
+
+def test_cli_without_argument_prints_usage_and_exits_2():
+    script = Path(__file__).resolve().parent.parent / "scripts" / "cost_tag_check.py"
+    result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "usage:" in result.stderr

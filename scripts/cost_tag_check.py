@@ -35,35 +35,72 @@ TAGGED = "tagged"
 NOT_TAGGABLE = "not_taggable"
 SKIPPED_ACTION = "skipped_action"
 
+# check_plan() exit codes
+EXIT_OK = 0
+EXIT_MISSING_TAG = 1
+EXIT_BAD_INPUT = 2  # unreadable or malformed plan: also fails CI, but distinguishable from 1
+
+
+class PlanError(ValueError):
+    """The plan isn't shaped like `terraform show -json` output where this check needs it."""
+
 
 def classify_resource(entry: dict) -> str:
     """Verdict for one `resource_changes` entry. Generic: never looks at type or address."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("change"), dict):
+        raise PlanError("entry has no `change` object")
     change = entry["change"]
-    if not CHECKED_ACTIONS.intersection(change["actions"]):
+    actions = change.get("actions")
+    if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+        raise PlanError("`change.actions` is not a list of strings")
+    if not CHECKED_ACTIONS.intersection(actions):
         return SKIPPED_ACTION  # no-op, read, pure delete
 
-    after = change["after"]
+    after = change.get("after")
+    if not isinstance(after, dict):
+        raise PlanError(f"`change.after` is not an object for actions {actions}")
     if "tags" not in after:
         return NOT_TAGGABLE  # e.g. a lifecycle configuration
 
     # Provider default_tags only show up in tags_all, so it wins whenever the key is present,
     # even when null (null -> no tags -> fail closed, ASK.md Q4).
-    tags = after["tags_all"] if "tags_all" in after else after["tags"]
+    source = "tags_all" if "tags_all" in after else "tags"
+    tags = after[source]
+    if tags is not None and not isinstance(tags, dict):
+        raise PlanError(f"`change.after.{source}` is not an object or null")
     value = (tags or {}).get(REQUIRED_TAG)
     if not isinstance(value, str) or not value.strip():
         return MISSING  # absent, null, non-string, empty or whitespace-only
     return TAGGED
 
 
+def _resource_changes(plan) -> list:
+    if not isinstance(plan, dict):
+        raise PlanError("plan is not a JSON object")
+    changes = plan.get("resource_changes", [])  # key absent = no changes
+    if not isinstance(changes, list):
+        raise PlanError("`resource_changes` is not a list")
+    return changes
+
+
 def find_untagged(plan: dict) -> list[str]:
-    """Addresses of taggable, created/updated resources missing the tag; unique and sorted."""
-    return sorted(
-        {
-            entry["address"]
-            for entry in plan.get("resource_changes", [])  # key absent = no changes
-            if classify_resource(entry) == MISSING
-        }
-    )
+    """
+    Addresses of taggable, created/updated resources missing the tag; unique and sorted.
+    Raises PlanError if any entry the check has to read is malformed (fail closed).
+    """
+    missing = set()
+    for index, entry in enumerate(_resource_changes(plan)):
+        address = entry.get("address") if isinstance(entry, dict) else None
+        where = f"resource_changes[{index}]" + (f" ({address})" if address else "")
+        try:
+            verdict = classify_resource(entry)
+        except PlanError as e:
+            raise PlanError(f"{where}: {e}") from None
+        if verdict == MISSING:
+            if not isinstance(address, str) or not address.strip():
+                raise PlanError(f"{where}: missing `address`")
+            missing.add(address)
+    return sorted(missing)
 
 
 def idempotency_key(plan: dict) -> str:
@@ -74,7 +111,7 @@ def idempotency_key(plan: dict) -> str:
     resource_changes produces a new one. Same key => same result, so a reporter can dedupe on it.
     """
     canonical = json.dumps(
-        plan.get("resource_changes", []), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        _resource_changes(plan), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -82,21 +119,29 @@ def idempotency_key(plan: dict) -> str:
 def check_plan(plan_path: str) -> int:
     """
     Returns an exit code: 0 if every taggable resource being created/changed has a non-blank
-    `landlord_account_id`, non-zero otherwise.
+    `landlord_account_id`, non-zero otherwise (1 = tag missing, 2 = unreadable/malformed plan).
     """
-    with open(plan_path, encoding="utf-8") as f:
-        plan = json.load(f)
+    try:
+        with open(plan_path, encoding="utf-8") as f:
+            plan = json.load(f)
+        missing = find_untagged(plan)
+        key = idempotency_key(plan)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, PlanError) as e:
+        print(f"ERROR: cannot check {plan_path}: {e}", file=sys.stderr)
+        return EXIT_BAD_INPUT
 
-    missing = find_untagged(plan)
-    print(f"idempotency_key: {idempotency_key(plan)}")
+    print(f"idempotency_key: {key}")
     for address in missing:
         print(f"MISSING {REQUIRED_TAG}: {address}")
     if missing:
         print(f"FAIL: {len(missing)} resource(s) missing {REQUIRED_TAG}")
-        return 1
+        return EXIT_MISSING_TAG
     print(f"OK: every taggable resource being created or updated has {REQUIRED_TAG}")
-    return 0
+    return EXIT_OK
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("usage: python scripts/cost_tag_check.py <plan.json>", file=sys.stderr)
+        sys.exit(EXIT_BAD_INPUT)
     sys.exit(check_plan(sys.argv[1]))
